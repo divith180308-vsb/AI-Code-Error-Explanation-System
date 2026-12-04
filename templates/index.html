@@ -1,0 +1,159 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>AI Code Error Explanation System</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-icon">AI</span>
+            <span>CodeFix AI</span>
+        </div>
+
+        <div class="status">
+            <span class="status-dot"></span>
+            Gemini AI
+        </div>
+    </header>
+
+    <main class="container">
+
+        <section class="hero">
+            <span class="tag">SMART CODE ANALYSIS</span>
+
+            <h1>AI Code Error<br>
+                <span>Explanation System</span>
+            </h1>
+
+            <p>
+                Detect, understand and fix programming errors
+                with the power of Gemini AI.
+            </p>
+        </section>
+
+        <section class="editor-card">
+
+            <div class="section-heading">
+                <div>
+                    <span class="small-label">CODE EDITOR</span>
+                    <h2>Analyze Your Code</h2>
+                </div>
+
+                <span class="live-badge">● Ready</span>
+            </div>
+
+            <label for="language">Programming Language</label>
+
+            <select id="language">
+                <option value="Python">Python</option>
+                <option value="Java">Java</option>
+                <option value="C">C</option>
+                <option value="C++">C++</option>
+                <option value="JavaScript">JavaScript</option>
+                <option value="PHP">PHP</option>
+                <option value="HTML">HTML</option>
+                <option value="CSS">CSS</option>
+                <option value="SQL">SQL</option>
+            </select>
+
+            <div class="editor-heading">
+                <label for="code">Your Source Code</label>
+                <span>Paste your code below</span>
+            </div>
+
+            <textarea
+                id="code"
+                placeholder="// Enter or paste your code here..."
+                spellcheck="false"></textarea>
+
+            <div class="actions">
+
+                <button id="analyzeBtn" class="primary-btn"
+                        onclick="analyzeCode()">
+                    ✨ Analyze Code
+                </button>
+
+                <button class="secondary-btn" onclick="clearAll()">
+                    Clear
+                </button>
+
+            </div>
+
+            <div id="loading" class="loading" hidden>
+                <div class="spinner"></div>
+                <span>Gemini AI is analyzing your code...</span>
+            </div>
+
+            <div id="errorMessage" class="error-message" hidden></div>
+
+        </section>
+
+        <section class="result-card">
+
+            <div class="section-heading">
+                <div>
+                    <span class="small-label">AI OUTPUT</span>
+                    <h2>Analysis Results</h2>
+                </div>
+
+                <span class="result-badge">Gemini Result</span>
+            </div>
+
+            <pre id="result">Your AI error explanation will appear here...</pre>
+
+            <div class="actions">
+
+                <button class="primary-btn"
+                        onclick="copyResult()">
+                    Copy Result
+                </button>
+
+                <button class="secondary-btn"
+                        onclick="downloadResult()">
+                    Download Result
+                </button>
+
+            </div>
+
+        </section>
+
+        <section class="history-card">
+
+            <div class="section-heading">
+                <div>
+                    <span class="small-label">PREVIOUS ANALYSIS</span>
+                    <h2>Analysis History</h2>
+                </div>
+
+                <button class="delete-btn" onclick="clearHistory()">
+                    Clear History
+                </button>
+            </div>
+
+            <div id="historyList">
+                Loading history...
+            </div>
+
+        </section>
+
+    </main>
+
+    <footer>
+        <p>AI-Based Code Error Explanation System</p>
+        <span>Powered by Google Gemini AI</span>
+    </footer>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+
+</body>
+</html>

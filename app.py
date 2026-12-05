@@ -1,37 +1,38 @@
 
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime
 
 from flask import Flask, render_template, request, jsonify
 from dotenv import load_dotenv
 from google import genai
 
-# Load environment variables
-load_dotenv(override=True)
+# Load .env for local development
+load_dotenv()
 
 # Flask application
-app = Flask(__name__)
+app = Flask(__name__, static_folder=None)
 
-app.config["MAX_CONTENT_LENGTH"] = 100 * 1024
-
-# Gemini configuration
+# Gemini settings
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv(
     "GEMINI_MODEL",
     "gemini-3.5-flash-lite"
 )
 
-# Database configuration
-DATABASE = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "history.db"
-)
+# Database: Vercel temporary storage
+if os.getenv("VERCEL"):
+    DATABASE = "/tmp/history.db"
+else:
+    DATABASE = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "history.db"
+    )
 
 
-# --------------------------------
-# DATABASE CONNECTION
-# --------------------------------
+# -------------------------------
+# DATABASE
+# -------------------------------
 
 def get_db():
     connection = sqlite3.connect(DATABASE)
@@ -40,7 +41,6 @@ def get_db():
 
 
 def init_database():
-
     connection = get_db()
 
     connection.execute("""
@@ -57,119 +57,69 @@ def init_database():
     connection.close()
 
 
-# --------------------------------
-# GEMINI AI ANALYSIS
-# --------------------------------
+# -------------------------------
+# GEMINI AI
+# -------------------------------
 
-def analyze_with_gemini(code, language):
+def analyze_code(code, language):
 
     if not GEMINI_API_KEY:
-        raise ValueError(
-            "Gemini API key is missing. Configure GEMINI_API_KEY."
-        )
+        raise ValueError("Gemini API key is not configured.")
 
     client = genai.Client(api_key=GEMINI_API_KEY)
 
     prompt = f"""
-You are an expert programming assistant.
+You are an expert programming error explanation assistant.
 
-Analyze the following {language} program.
+Analyze this {language} code:
 
-USER CODE:
 {code}
 
-Provide the response using these sections:
+Give the answer using these headings:
 
-1. ERROR DETECTION
-Identify syntax errors, runtime errors, logical errors,
-or confirm if no obvious error is found.
+1. Error Detection
+2. Error Location
+3. Simple Explanation
+4. Reason for the Error
+5. Complete Corrected Code
+6. Step-by-Step Fix
+7. Prevention Tips
 
-2. ERROR LOCATION
-Mention the relevant line number if identifiable.
+Use simple English suitable for beginners.
 
-3. SIMPLE EXPLANATION
-Explain the problem in beginner-friendly English.
-
-4. REASON
-Explain why the error occurs.
-
-5. CORRECTED CODE
-Provide the complete corrected code in a code block.
-
-6. STEP-BY-STEP FIX
-Explain how to correct the problem.
-
-7. PREVENTION TIPS
-Give useful tips to avoid similar errors.
-
-Important:
-- Do not execute the submitted code.
-- Never assume an error exists if the code appears correct.
-- Clearly mention uncertainty when the exact error cannot be determined.
-- Preserve the original program's intended functionality.
+If no obvious error is found, clearly mention that.
+Do not execute the submitted code.
+Preserve the original program's intended functionality.
 """
 
-    try:
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=prompt
+    )
 
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt
-        )
+    if not response.text:
+        raise ValueError("Gemini returned an empty response.")
 
-        if not response.text:
-            raise ValueError("Gemini returned an empty response.")
-
-        return response.text
-
-    finally:
-        client.close()
+    return response.text
 
 
-# --------------------------------
-# SAVE HISTORY
-# --------------------------------
-
-def save_history(language, code, result):
-
-    connection = get_db()
-
-    created_at = datetime.now(
-        timezone.utc
-    ).strftime("%Y-%m-%d %H:%M:%S UTC")
-
-    cursor = connection.execute("""
-        INSERT INTO history
-        (language, code, result, created_at)
-        VALUES (?, ?, ?, ?)
-    """, (language, code, result, created_at))
-
-    connection.commit()
-
-    record_id = cursor.lastrowid
-
-    connection.close()
-
-    return record_id
-
-
-# --------------------------------
+# -------------------------------
 # HOME PAGE
-# --------------------------------
+# -------------------------------
 
 @app.route("/")
 def home():
     return render_template("index.html")
 
 
-# --------------------------------
-# ANALYZE CODE API
-# --------------------------------
+# -------------------------------
+# ANALYZE CODE
+# -------------------------------
 
 @app.route("/analyze", methods=["POST"])
 def analyze():
 
     try:
-
         data = request.get_json(silent=True) or {}
 
         code = data.get("code", "").strip()
@@ -184,22 +134,27 @@ def analyze():
         if len(code) > 50000:
             return jsonify({
                 "success": False,
-                "message": "Code is too long. Maximum 50000 characters."
+                "message": "Code is too long."
             }), 400
 
-        if not language:
-            return jsonify({
-                "success": False,
-                "message": "Please select a programming language."
-            }), 400
+        result = analyze_code(code, language)
 
-        result = analyze_with_gemini(code, language)
+        connection = get_db()
 
-        record_id = save_history(
+        cursor = connection.execute("""
+            INSERT INTO history
+            (language, code, result, created_at)
+            VALUES (?, ?, ?, ?)
+        """, (
             language,
             code,
-            result
-        )
+            result,
+            datetime.utcnow().isoformat()
+        ))
+
+        connection.commit()
+        record_id = cursor.lastrowid
+        connection.close()
 
         return jsonify({
             "success": True,
@@ -209,7 +164,7 @@ def analyze():
 
     except Exception as error:
 
-        app.logger.exception("Code analysis failed")
+        app.logger.exception("Analysis failed")
 
         return jsonify({
             "success": False,
@@ -217,44 +172,42 @@ def analyze():
         }), 500
 
 
-# --------------------------------
-# GET ANALYSIS HISTORY
-# --------------------------------
+# -------------------------------
+# GET HISTORY
+# -------------------------------
 
 @app.route("/history", methods=["GET"])
-def get_history():
+def history():
 
-    connection = get_db()
+    try:
+        connection = get_db()
 
-    records = connection.execute("""
-        SELECT id, language, code, result, created_at
-        FROM history
-        ORDER BY id DESC
-    """).fetchall()
+        records = connection.execute("""
+            SELECT * FROM history
+            ORDER BY id DESC
+        """).fetchall()
 
-    connection.close()
+        connection.close()
 
-    history = []
-
-    for record in records:
-
-        history.append({
-            "id": record["id"],
-            "language": record["language"],
-            "code": record["code"],
-            "result": record["result"],
-            "created_at": record["created_at"]
+        return jsonify({
+            "success": True,
+            "history": [
+                dict(record) for record in records
+            ]
         })
 
-    return jsonify({
-        "success": True,
-        "history": history
-    })
+    except Exception:
+        app.logger.exception("History loading failed")
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to load history."
+        }), 500
 
 
-# --------------------------------
-# DELETE SINGLE HISTORY
-# --------------------------------
+# -------------------------------
+# DELETE ONE HISTORY
+# -------------------------------
 
 @app.route("/history/<int:record_id>", methods=["DELETE"])
 def delete_history(record_id):
@@ -272,18 +225,18 @@ def delete_history(record_id):
     if cursor.rowcount == 0:
         return jsonify({
             "success": False,
-            "message": "History record not found."
+            "message": "Record not found."
         }), 404
 
     return jsonify({
         "success": True,
-        "message": "History deleted successfully."
+        "message": "History deleted."
     })
 
 
-# --------------------------------
+# -------------------------------
 # CLEAR ALL HISTORY
-# --------------------------------
+# -------------------------------
 
 @app.route("/history/clear", methods=["DELETE"])
 def clear_history():
@@ -297,38 +250,32 @@ def clear_history():
 
     return jsonify({
         "success": True,
-        "message": "All history cleared successfully."
+        "message": "All history cleared."
     })
 
 
-# --------------------------------
+# -------------------------------
 # HEALTH CHECK
-# --------------------------------
+# -------------------------------
 
-@app.route("/health", methods=["GET"])
+@app.route("/health")
 def health():
 
     return jsonify({
         "success": True,
-        "application": "AI Code Error Explanation System",
-        "ai_provider": "Google Gemini",
-        "model": GEMINI_MODEL
+        "message": "AI Code Error Explanation System is running",
+        "AI": "Google Gemini"
     })
 
 
-# --------------------------------
-# APPLICATION START
-# --------------------------------
-
+# Initialize database
 init_database()
 
 
+# Local development only
 if __name__ == "__main__":
-
-    port = int(os.environ.get("PORT", 5000))
-
     app.run(
-        host="0.0.0.0",
-        port=port,
-        debug=False
+        host="127.0.0.1",
+        port=5000,
+        debug=True
     )
